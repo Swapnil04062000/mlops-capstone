@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+import os
 from pydantic import BaseModel
 
 app = FastAPI(title="churn-api")
