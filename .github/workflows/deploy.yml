@@ -1,0 +1,81 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - Dockerfile
+      - requirements.txt
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  ACR_NAME: ${{ vars.ACR_NAME }}
+  RG_APP: rg-mlopsdev-app
+  IMAGE: churn-api
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo tag=${GITHUB_SHA::7} >> $GITHUB_OUTPUT
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az acr login -n $ACR_NAME
+      - run: docker build -t $ACR_NAME.azurecr.io/$IMAGE:${{ steps.meta.outputs.tag }} .
+      - run: docker push $ACR_NAME.azurecr.io/$IMAGE:${{ steps.meta.outputs.tag }}
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az config set extension.use_dynamic_install=yes_without_prompt
+      - run: az containerapp update -n ca-churn-dev -g $RG_APP --image $ACR_NAME.azurecr.io/$IMAGE:${{ needs.build.outputs.tag }} --set-env-vars GIT_SHA=${{ needs.build.outputs.tag }}
+      - name: Smoke test
+        run: |
+          FQDN=$(az containerapp show -n ca-churn-dev -g $RG_APP --query properties.configuration.ingress.fqdn -o tsv)
+          for i in 1 2 3 4 5 6; do
+            if curl -sf https://$FQDN/version | grep -q ${{ needs.build.outputs.tag }}; then echo ok; exit 0; fi
+            sleep 10
+          done
+          echo version mismatch
+          exit 1
+
+  deploy-prod:
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az config set extension.use_dynamic_install=yes_without_prompt
+      - run: az containerapp update -n ca-churn-prod -g $RG_APP --image $ACR_NAME.azurecr.io/$IMAGE:${{ needs.build.outputs.tag }} --set-env-vars GIT_SHA=${{ needs.build.outputs.tag }}
+      - name: Smoke test
+        run: |
+          FQDN=$(az containerapp show -n ca-churn-prod -g $RG_APP --query properties.configuration.ingress.fqdn -o tsv)
+          for i in 1 2 3 4 5 6; do
+            if curl -sf https://$FQDN/version | grep -q ${{ needs.build.outputs.tag }}; then echo ok; exit 0; fi
+            sleep 10
+          done
+          echo version mismatch
+          exit 1

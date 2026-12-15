@@ -10,6 +10,12 @@ def test_health():
     assert r.status_code == 200
     assert r.json() == {'status': 'ok'}
 
+def test_version():
+    response = client.get("/version")
+    assert response.status_code == 200
+    assert "version" in response.json()
+
+
 
 def test_predict_is_a_probability():
     r = client.post('/predict', json={'tenure': 12, 'monthly_charges': 80})
