@@ -9,6 +9,9 @@ resource "random_string" "suffix" {
 resource "azurerm_resource_group" "rg" {
   name     = "rg-${var.prefix}-tf"
   location = var.location
+  tags = {
+    project = "mlops-capstone"
+  }
 }
 
 resource "azurerm_storage_account" "st" {
