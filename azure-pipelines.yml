@@ -1,0 +1,47 @@
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  azureServiceConnection: sc-azure-mlops
+  acrName: acrmlopsdevrz72p8
+  rgApp: rg-mlopsdev-app
+  appName: ca-churn-ado
+  image: churn-api
+
+stages:
+  - stage: Build
+    jobs:
+      - job: BuildPush
+        steps:
+          - task: AzureCLI@2
+            displayName: Build and push image
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: |
+                az acr login -n $(acrName)
+                docker build -t $(acrName).azurecr.io/$(image):$(Build.SourceVersion) .
+                docker push $(acrName).azurecr.io/$(image):$(Build.SourceVersion)
+
+  - stage: Deploy
+    dependsOn: Build
+    jobs:
+      - deployment: DeployApp
+        environment: ado-dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureCLI@2
+                  displayName: Update Container App
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az config set extension.use_dynamic_install=yes_without_prompt
+                      az containerapp update -n $(appName) -g $(rgApp) --image $(acrName).azurecr.io/$(image):$(Build.SourceVersion) --set-env-vars GIT_SHA=$(Build.SourceVersion)
