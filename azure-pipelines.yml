@@ -5,11 +5,14 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  azureServiceConnection: sc-azure-mlops
-  acrName: acrmlopsdevrz72p8
-  rgApp: rg-mlopsdev-app
-  appName: ca-churn-ado
-  image: churn-api
+  - group: capstone-dev
+  - name: azureServiceConnection
+    value: sc-azure-mlops
+  - name: rgApp
+    value: rg-mlopsdev-app
+  - name: image
+    value: churn-api
+
 
 stages:
   - stage: Build
